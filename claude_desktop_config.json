@@ -1,0 +1,10 @@
+{
+    "mcpServers": {
+         "interview": {
+            "command": "node",
+            "args": [
+                "/Users/shaunmartinak/ProjectDiamond/document-interview-mcp/dist/interview-mcp.js"
+            ]
+        }
+    }
+}

@@ -1,0 +1,1385 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+// Create the MCP server
+const server = new McpServer({
+    name: "Document Interview Server",
+    version: "1.0.0"
+}, {
+    capabilities: {
+        // Add prompts capability to the server
+        prompts: {}
+    }
+});
+// Track document templates and their current state
+const documentTemplates = {};
+// Helper functions for template processing
+const documentHelpers = {
+    // Generate follow-up questions based on content and original questions
+    generateFollowUpQuestions: (section) => {
+        // This function would be used by the LLM to determine what questions need more attention
+        // It returns questions the LLM should ask to improve section completeness
+        return section.questions.map(q => `Could you provide more details about: ${q}`);
+    },
+    // Generate a document draft based on all sections
+    generateDocumentDraft: (template) => {
+        let document = `# ${template.name}\n\n`;
+        // Generate table of contents
+        document += "## Table of Contents\n";
+        for (const section of template.sections) {
+            document += `- [${section.title}](#${section.title.replace(/[^\w\s]/g, "").replace(/\s+/g, "-").toLowerCase()})\n`;
+        }
+        document += "\n";
+        // Add each section content
+        for (const section of template.sections) {
+            document += `## ${section.title}\n\n`;
+            // If section isn't completed, add placeholder text
+            if (section.completionState === "Not Started") {
+                document += "_This section needs to be completed._\n\n";
+                document += "**Questions to address:**\n";
+                for (const question of section.questions) {
+                    document += `- ${question}\n`;
+                }
+            }
+            else {
+                document += section.content.trim() + "\n\n";
+                // Add attachments if present
+                if (section.attachments && section.attachments.length > 0) {
+                    document += "### Attachments\n\n";
+                    for (const attachment of section.attachments) {
+                        document += `- [${attachment.name}](${attachment.url}) - ${attachment.type}`;
+                        if (attachment.description) {
+                            document += `: ${attachment.description}`;
+                        }
+                        document += "\n";
+                    }
+                    document += "\n";
+                }
+            }
+        }
+        return document;
+    },
+    // Generate a structured status report
+    generateStatusReport: (template) => {
+        let report = `# Document Status: ${template.name}\n\n`;
+        report += "| Section | Completion State |\n";
+        report += "|---------|------------------|\n";
+        for (const section of template.sections) {
+            report += `| ${section.title} | ${section.completionState} |\n`;
+        }
+        // Add summary statistics
+        const sectionCount = template.sections.length;
+        const completedCount = template.sections.filter(s => s.completionState === "Good" || s.completionState === "Excellent").length;
+        const percentComplete = Math.round((completedCount / sectionCount) * 100);
+        report += `\n**Overall Progress:** ${completedCount}/${sectionCount} sections (${percentComplete}% complete)\n`;
+        return report;
+    },
+    // Find the next incomplete section
+    getNextIncompleteSection: (sections) => {
+        for (let i = 0; i < sections.length; i++) {
+            if (sections[i].completionState === "Not Started" || sections[i].completionState === "Rough") {
+                return { section: sections[i], index: i };
+            }
+        }
+        return null;
+    },
+    // Export document to HTML format
+    exportToHTML: (template) => {
+        let html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${template.name}</title>
+  <style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 20px; }
+    h1 { color: #333; border-bottom: 2px solid #ddd; padding-bottom: 10px; }
+    h2 { color: #444; margin-top: 30px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+    h3 { color: #555; }
+    .attachment { margin: 20px 0; padding: 10px; background: #f8f8f8; border-radius: 5px; }
+    .attachment img { max-width: 100%; }
+    .incomplete { color: #999; font-style: italic; }
+    .toc { background: #f8f8f8; padding: 15px; border-radius: 5px; margin-bottom: 30px; }
+    .status { display: inline-block; padding: 3px 8px; border-radius: 3px; font-size: 0.8em; margin-left: 10px; }
+    .not-started { background: #ffdddd; color: #990000; }
+    .rough { background: #fff3cd; color: #856404; }
+    .good { background: #d4edda; color: #155724; }
+    .excellent { background: #d1ecf1; color: #0c5460; }
+  </style>
+</head>
+<body>
+  <h1>${template.name}</h1>
+  <p>${template.description}</p>
+  
+  <div class="toc">
+    <h2>Table of Contents</h2>
+    <ul>`;
+        for (const section of template.sections) {
+            const slug = section.title.replace(/[^\w\s]/g, "").replace(/\s+/g, "-").toLowerCase();
+            html += `
+      <li><a href="#${slug}">${section.title}</a> <span class="status ${section.completionState.toLowerCase()}">${section.completionState}</span></li>`;
+        }
+        html += `
+    </ul>
+  </div>`;
+        for (const section of template.sections) {
+            const slug = section.title.replace(/[^\w\s]/g, "").replace(/\s+/g, "-").toLowerCase();
+            html += `
+  <section id="${slug}">
+    <h2>${section.title}</h2>`;
+            if (section.completionState === "Not Started") {
+                html += `
+    <div class="incomplete">
+      <p>This section needs to be completed.</p>
+      <p><strong>Questions to address:</strong></p>
+      <ul>`;
+                for (const question of section.questions) {
+                    html += `
+        <li>${question}</li>`;
+                }
+                html += `
+      </ul>
+    </div>`;
+            }
+            else {
+                html += `
+    <div class="content">
+      ${section.content.replace(/\n/g, '<br>')}
+    </div>`;
+                if (section.attachments && section.attachments.length > 0) {
+                    html += `
+    <h3>Attachments</h3>`;
+                    for (const attachment of section.attachments) {
+                        html += `
+    <div class="attachment">
+      <p><strong>${attachment.name}</strong> (${attachment.type})`;
+                        if (attachment.description) {
+                            html += `: ${attachment.description}`;
+                        }
+                        html += `</p>`;
+                        if (attachment.type === "image") {
+                            html += `
+      <img src="${attachment.url}" alt="${attachment.name}" />`;
+                        }
+                        else {
+                            html += `
+      <a href="${attachment.url}" target="_blank">View attachment</a>`;
+                        }
+                        html += `
+    </div>`;
+                    }
+                }
+            }
+            html += `
+  </section>`;
+        }
+        html += `
+</body>
+</html>`;
+        return html;
+    },
+    // Export document to Word-compatible format
+    exportToDocx: (template) => {
+        // This is a simplified HTML format that can be imported into Word
+        // For a production app, you would use a library like docx-js
+        return documentHelpers.exportToHTML(template);
+    },
+    // Export document to PDF-compatible format
+    exportToPDF: (template) => {
+        // This is a placeholder - in a production app, you would use a PDF generation library
+        // For this example, we'll return the HTML that could be converted to PDF
+        return documentHelpers.exportToHTML(template);
+    }
+};
+// Create Mini PRD template from the example provided
+const miniPRDTemplate = {
+    name: "Mini PRD Template",
+    description: "A 2-page Product Requirements Document template for CompanyX",
+    sections: [
+        {
+            title: "Summary/TL;DR",
+            description: "Brief overview of the product/feature",
+            questions: [
+                "What is the product/feature in one sentence?",
+                "What is the key value proposition?",
+                "What are the main benefits to users?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "Timeline",
+            description: "When does it ship and what are the milestones?",
+            questions: [
+                "What are the key milestones for this product?",
+                "When is the dogfooding date?",
+                "When is the 1% experiment (MVP) date?",
+                "When is the 10% rollout date?",
+                "When is the 100% rollout date?",
+                "What key activities happen at each milestone?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "What problem are we solving and why?",
+            description: "Problem definition and business rationale",
+            questions: [
+                "What is the current situation?",
+                "What customer need or business problem are we solving?",
+                "Why is this important (include data/research if available)?",
+                "What is the market opportunity globally?",
+                "Who are the competitors in this space?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "Proposal Details",
+            description: "Detailed description of the proposed solution",
+            questions: [
+                "What are the milestones and job stories for each?",
+                "What is in scope and what is out of scope?",
+                "What is your prioritization framework?",
+                "Will this product be launched outside the US?",
+                "Are there UX mocks or flows to include?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "How will we measure success?",
+            description: "Metrics and KPIs for evaluating success",
+            questions: [
+                "What is the north star metric?",
+                "What are the tactical metrics?",
+                "What are the guardrail metrics to ensure we don't negatively impact other areas?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "Concerns or Open Questions",
+            description: "Potential issues and plans to resolve them",
+            questions: [
+                "What are the potential issues or risks for this project?",
+                "What significant questions still need to be resolved?",
+                "What are your plans to resolve these questions?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "Partner Teams",
+            description: "Teams that may be affected by this project",
+            questions: [
+                "Which teams will be affected by this project?",
+                "Who are the points of contact for each team?",
+                "What is the status of each team's involvement?",
+                "Are there any notes or special considerations for these teams?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        },
+        {
+            title: "Additional Resources",
+            description: "Links to relevant resources and documents",
+            questions: [
+                "Are there other PRDs, documents, or slide decks related to this project?",
+                "Are there external documents, articles, or research papers that are relevant?"
+            ],
+            completionState: "Not Started",
+            content: ""
+        }
+    ]
+};
+// Register the template
+documentTemplates["mini-prd"] = miniPRDTemplate;
+// Define tools for the MCP server
+// Tool for LLM-based evaluation of section content
+server.tool("evaluate-section-quality", {
+    sectionTitle: z.string().describe("Title of the section being evaluated"),
+    sectionDescription: z.string().describe("Description of the section's purpose"),
+    sectionQuestions: z.array(z.string()).describe("Questions that should be addressed in the section"),
+    sectionContent: z.string().describe("Current content of the section to evaluate")
+}, async ({ sectionTitle, sectionDescription, sectionQuestions, sectionContent }) => {
+    // This tool leverages the LLM hosting it to evaluate section content quality
+    // The LLM will determine the completion state based on how well the content answers the questions
+    const evaluationPrompt = `
+# Evaluation Request: "${sectionTitle}" Section
+
+## Section Purpose
+${sectionDescription}
+
+## Questions That Should Be Addressed
+${sectionQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+## Current Content
+${sectionContent || "[No content provided]"}
+
+## Evaluation Task
+Please evaluate how well the content addresses the questions above. For each question, determine if it's:
+- Not addressed at all
+- Partially addressed but lacking detail
+- Well addressed with good detail
+- Comprehensively addressed with excellent detail
+
+Based on your evaluation, determine the overall completion state:
+- "Not Started": Most questions are not addressed
+- "Rough": Questions are partially addressed but lacking detail
+- "Good": Most questions are well addressed
+- "Excellent": All questions are comprehensively addressed with excellent detail
+
+## Evaluation Results
+`;
+    // Return the prompt for the LLM to evaluate
+    return {
+        content: [{
+                type: "text",
+                text: evaluationPrompt
+            }]
+    };
+});
+// Tool for starting a document interview
+server.tool("start-document-interview", {
+    templateId: z.string().describe("ID of the document template to use (e.g., 'mini-prd')")
+}, async ({ templateId }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found. Available templates: ${Object.keys(documentTemplates).join(", ")}`
+                }],
+            isError: true
+        };
+    }
+    return {
+        content: [{
+                type: "text",
+                text: `# Starting Interview for "${template.name}"\n\n${template.description}\n\n${documentHelpers.generateStatusReport(template)}`
+            }]
+    };
+});
+// Tool for updating a section with LLM evaluation
+server.tool("update-document-section", {
+    templateId: z.string().describe("ID of the document template"),
+    sectionIndex: z.number().describe("Index of the section to update (0-based)"),
+    content: z.string().describe("Content to update the section with"),
+    evaluationResult: z.enum(["Not Started", "Rough", "Good", "Excellent"]).describe("LLM's evaluation of the content completeness")
+}, async ({ templateId, sectionIndex, content, evaluationResult }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                }],
+            isError: true
+        };
+    }
+    // Update the section content
+    template.sections[sectionIndex].content = content;
+    // Update completion state based on LLM's evaluation
+    const prevState = template.sections[sectionIndex].completionState;
+    template.sections[sectionIndex].completionState = evaluationResult;
+    // Generate state change message
+    let stateChangeMsg = "";
+    if (prevState !== template.sections[sectionIndex].completionState) {
+        stateChangeMsg = `\n\nSection status changed from "${prevState}" to "${template.sections[sectionIndex].completionState}".`;
+    }
+    return {
+        content: [{
+                type: "text",
+                text: `Updated section "${template.sections[sectionIndex].title}".${stateChangeMsg}\n\n${documentHelpers.generateStatusReport(template)}`
+            }]
+    };
+});
+// Tool for getting section questions
+server.tool("get-section-questions", {
+    templateId: z.string().describe("ID of the document template"),
+    sectionIndex: z.number().describe("Index of the section to get questions for")
+}, async ({ templateId, sectionIndex }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                }],
+            isError: true
+        };
+    }
+    const section = template.sections[sectionIndex];
+    let response = `# Questions for "${section.title}"\n\n`;
+    response += `## Section Description\n${section.description}\n\n`;
+    response += `## Primary Questions\n`;
+    for (const question of section.questions) {
+        response += `- ${question}\n`;
+    }
+    response += `\n## Current Completion State\n${section.completionState}`;
+    return {
+        content: [{
+                type: "text",
+                text: response
+            }]
+    };
+});
+// Tool for generating a document draft
+server.tool("generate-document-draft", {
+    templateId: z.string().describe("ID of the document template")
+}, async ({ templateId }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    const draft = documentHelpers.generateDocumentDraft(template);
+    return {
+        content: [{
+                type: "text",
+                text: draft
+            }]
+    };
+});
+// Tool for getting document status
+server.tool("get-document-status", {
+    templateId: z.string().describe("ID of the document template")
+}, async ({ templateId }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    const statusReport = documentHelpers.generateStatusReport(template);
+    return {
+        content: [{
+                type: "text",
+                text: statusReport
+            }]
+    };
+});
+// Tool for getting the next incomplete section
+server.tool("get-next-incomplete-section", {
+    templateId: z.string().describe("ID of the document template")
+}, async ({ templateId }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    const nextIncomplete = documentHelpers.getNextIncompleteSection(template.sections);
+    if (!nextIncomplete) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `All sections have reached at least "Good" completion status. Would you like to review any specific section or generate the final document?`
+                }]
+        };
+    }
+    return {
+        content: [{
+                type: "text",
+                text: `# Next Section to Complete\n\n**Section:** "${nextIncomplete.section.title}" (index: ${nextIncomplete.index})\n**Current State:** ${nextIncomplete.section.completionState}\n\n## Questions to Address\n${nextIncomplete.section.questions.map(q => `- ${q}`).join('\n')}`
+            }]
+    };
+});
+// Tool for providing LLM-based section improvement suggestions
+server.tool("get-section-improvement-suggestions", {
+    templateId: z.string().describe("ID of the document template"),
+    sectionIndex: z.number().describe("Index of the section to analyze")
+}, async ({ templateId, sectionIndex }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                }],
+            isError: true
+        };
+    }
+    const section = template.sections[sectionIndex];
+    if (!section.content.trim()) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Section "${section.title}" has no content to analyze. Please provide some initial content before requesting improvement suggestions.`
+                }]
+        };
+    }
+    // Build a prompt for the LLM to generate improvement suggestions
+    const suggestionsPrompt = `
+# Improvement Suggestions for "${section.title}" Section
+
+## Section Purpose
+${section.description}
+
+## Questions That Should Be Addressed
+${section.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+## Current Content
+${section.content}
+
+## Current Completion State
+${section.completionState}
+
+## Improvement Task
+Please provide specific suggestions for improving this section content to reach the next level of completion:
+- If current state is "Not Started" or "Rough", suggest ways to address the key questions more thoroughly
+- If current state is "Good", suggest ways to enhance the content to reach "Excellent" level
+- If current state is already "Excellent", suggest any final polish or refinements
+
+Focus on:
+1. Missing information that should be added
+2. Areas that need more concrete details or examples
+3. Structural improvements to make the content clearer
+4. Specific questions that remain inadequately addressed
+
+## Improvement Suggestions
+`;
+    return {
+        content: [{
+                type: "text",
+                text: suggestionsPrompt
+            }]
+    };
+});
+// Add tool for managing attachments
+server.tool("manage-section-attachments", {
+    templateId: z.string().describe("ID of the document template"),
+    sectionIndex: z.number().describe("Index of the section to manage attachments for"),
+    action: z.enum(["add", "remove", "list"]).describe("Attachment action to perform"),
+    attachmentData: z.object({
+        name: z.string().describe("Name of the attachment"),
+        type: z.enum(["image", "diagram", "document", "other"]).describe("Type of attachment"),
+        url: z.string().describe("URL or path to the attachment"),
+        description: z.string().optional().describe("Optional description of the attachment")
+    }).optional().describe("Attachment data when adding an attachment"),
+    attachmentIndex: z.number().optional().describe("Index of attachment to remove")
+}, async ({ templateId, sectionIndex, action, attachmentData, attachmentIndex }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                }],
+            isError: true
+        };
+    }
+    const section = template.sections[sectionIndex];
+    // Initialize attachments array if it doesn't exist
+    if (!section.attachments) {
+        section.attachments = [];
+    }
+    switch (action) {
+        case "add":
+            if (!attachmentData) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Attachment data is required when adding an attachment.`
+                        }],
+                    isError: true
+                };
+            }
+            section.attachments.push(attachmentData);
+            return {
+                content: [{
+                        type: "text",
+                        text: `Added attachment "${attachmentData.name}" to section "${section.title}".`
+                    }]
+            };
+        case "remove":
+            if (attachmentIndex === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Attachment index is required when removing an attachment.`
+                        }],
+                    isError: true
+                };
+            }
+            if (attachmentIndex < 0 || attachmentIndex >= section.attachments.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Attachment index ${attachmentIndex} is out of range. Valid range: 0-${section.attachments.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            const removedAttachment = section.attachments.splice(attachmentIndex, 1)[0];
+            return {
+                content: [{
+                        type: "text",
+                        text: `Removed attachment "${removedAttachment.name}" from section "${section.title}".`
+                    }]
+            };
+        case "list":
+            if (section.attachments.length === 0) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `No attachments found for section "${section.title}".`
+                        }]
+                };
+            }
+            let responseText = `# Attachments for "${section.title}"\n\n`;
+            section.attachments.forEach((attachment, index) => {
+                responseText += `${index}. **${attachment.name}** (${attachment.type}): ${attachment.url}`;
+                if (attachment.description) {
+                    responseText += `\n   ${attachment.description}`;
+                }
+                responseText += "\n\n";
+            });
+            return {
+                content: [{
+                        type: "text",
+                        text: responseText
+                    }]
+            };
+        default:
+            return {
+                content: [{
+                        type: "text",
+                        text: `Unknown action: ${action}`
+                    }],
+                isError: true
+            };
+    }
+});
+// Add tool for exporting documents
+server.tool("export-document", {
+    templateId: z.string().describe("ID of the document template"),
+    format: z.enum(["markdown", "html", "docx", "pdf"]).describe("Format to export the document to")
+}, async ({ templateId, format }) => {
+    const template = documentTemplates[templateId];
+    if (!template) {
+        return {
+            content: [{
+                    type: "text",
+                    text: `Template "${templateId}" not found.`
+                }],
+            isError: true
+        };
+    }
+    let exportContent = "";
+    let mimeType = "";
+    let fileName = template.name.replace(/\s+/g, "_").toLowerCase();
+    switch (format) {
+        case "markdown":
+            exportContent = documentHelpers.generateDocumentDraft(template);
+            mimeType = "text/markdown";
+            fileName += ".md";
+            break;
+        case "html":
+            exportContent = documentHelpers.exportToHTML(template);
+            mimeType = "text/html";
+            fileName += ".html";
+            break;
+        case "docx":
+            exportContent = documentHelpers.exportToDocx(template);
+            mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            fileName += ".html"; // Using HTML that can be imported to Word
+            break;
+        case "pdf":
+            exportContent = documentHelpers.exportToPDF(template);
+            mimeType = "application/pdf";
+            fileName += ".html"; // In a real app, this would be PDF data
+            break;
+        default:
+            return {
+                content: [{
+                        type: "text",
+                        text: `Unknown format: ${format}`
+                    }],
+                isError: true
+            };
+    }
+    // In a real app, you would provide download functionality here
+    // For this example, we'll just return the content
+    return {
+        content: [
+            {
+                type: "text",
+                text: `# Export Complete: ${template.name} (${format})\n\nIn a production environment, this would trigger a download of the file "${fileName}".\n\n`
+            },
+            {
+                type: "text",
+                text: format === "markdown" ? exportContent : "Preview not available in this interface for non-markdown formats."
+            }
+        ]
+    };
+});
+// Update the mini-prd tool to include new attachment and export actions
+server.tool("mini-prd", {
+    action: z.enum([
+        "start",
+        "get_questions",
+        "update_section",
+        "get_status",
+        "get_next_section",
+        "generate_draft",
+        "get_improvement_suggestions",
+        "evaluate_section",
+        "manage_attachments",
+        "export_document"
+    ]).describe("Action to perform for the mini PRD"),
+    sectionIndex: z.number().optional().describe("Section index (0-7) if applicable"),
+    content: z.string().optional().describe("Section content if updating a section"),
+    evaluationResult: z.enum(["Not Started", "Rough", "Good", "Excellent"]).optional().describe("LLM's evaluation of content quality"),
+    attachmentAction: z.enum(["add", "remove", "list"]).optional().describe("Attachment action if managing attachments"),
+    attachmentData: z.object({
+        name: z.string(),
+        type: z.enum(["image", "diagram", "document", "other"]),
+        url: z.string(),
+        description: z.string().optional()
+    }).optional().describe("Attachment data when adding an attachment"),
+    attachmentIndex: z.number().optional().describe("Index of attachment to remove"),
+    exportFormat: z.enum(["markdown", "html", "docx", "pdf"]).optional().describe("Format to export the document to")
+}, async ({ action, sectionIndex, content, evaluationResult, attachmentAction, attachmentData, attachmentIndex, exportFormat }) => {
+    // Always use the mini-prd template for this tool
+    const templateId = "mini-prd";
+    const template = documentTemplates[templateId];
+    switch (action) {
+        case "start":
+            return {
+                content: [{
+                        type: "text",
+                        text: `# Mini PRD Interview Started\n\n${template.description}\n\n${documentHelpers.generateStatusReport(template)}\n\nLet's start by filling out the Summary section. What is this product or feature about?`
+                    }]
+            };
+        case "get_questions":
+            if (sectionIndex === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index is required for the get_questions action.`
+                        }],
+                    isError: true
+                };
+            }
+            if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            const section = template.sections[sectionIndex];
+            let response = `# Questions for "${section.title}"\n\n`;
+            response += `## Section Description\n${section.description}\n\n`;
+            response += `## Primary Questions\n`;
+            for (const question of section.questions) {
+                response += `- ${question}\n`;
+            }
+            response += `\n## Current Completion State\n${section.completionState}`;
+            return {
+                content: [{
+                        type: "text",
+                        text: response
+                    }]
+            };
+        case "update_section":
+            if (sectionIndex === undefined || content === undefined || evaluationResult === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `sectionIndex, content, and evaluationResult are all required for the update_section action.`
+                        }],
+                    isError: true
+                };
+            }
+            if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            // Update section content
+            const prevState = template.sections[sectionIndex].completionState;
+            template.sections[sectionIndex].content = content;
+            // Update completion state based on LLM's evaluation
+            template.sections[sectionIndex].completionState = evaluationResult;
+            // Find next section to work on
+            const nextIncomplete = documentHelpers.getNextIncompleteSection(template.sections);
+            let nextStepMsg = "";
+            if (nextIncomplete) {
+                nextStepMsg = `\n\nNext section to work on: "${nextIncomplete.section.title}" (index: ${nextIncomplete.index})`;
+            }
+            else {
+                nextStepMsg = "\n\nAll sections have reached at least 'Good' completion! Would you like to generate the final document?";
+            }
+            // Generate state change message
+            let stateChangeMsg = "";
+            if (prevState !== template.sections[sectionIndex].completionState) {
+                stateChangeMsg = `\n\nSection status changed from "${prevState}" to "${template.sections[sectionIndex].completionState}".`;
+            }
+            return {
+                content: [{
+                        type: "text",
+                        text: `Updated section "${template.sections[sectionIndex].title}".${stateChangeMsg}${nextStepMsg}\n\n${documentHelpers.generateStatusReport(template)}`
+                    }]
+            };
+        case "get_status":
+            return {
+                content: [{
+                        type: "text",
+                        text: documentHelpers.generateStatusReport(template)
+                    }]
+            };
+        case "get_next_section":
+            const nextSection = documentHelpers.getNextIncompleteSection(template.sections);
+            if (!nextSection) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `All sections have reached at least "Good" completion status. Would you like to review any specific section or generate the final document?`
+                        }]
+                };
+            }
+            return {
+                content: [{
+                        type: "text",
+                        text: `# Next Section to Complete\n\n**Section:** "${nextSection.section.title}" (index: ${nextSection.index})\n**Current State:** ${nextSection.section.completionState}\n\n## Questions to Address\n${nextSection.section.questions.map(q => `- ${q}`).join('\n')}`
+                    }]
+            };
+        case "generate_draft":
+            const draft = documentHelpers.generateDocumentDraft(template);
+            return {
+                content: [{
+                        type: "text",
+                        text: draft
+                    }]
+            };
+        case "get_improvement_suggestions":
+            if (sectionIndex === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index is required for the get_improvement_suggestions action.`
+                        }],
+                    isError: true
+                };
+            }
+            if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            const sectionToImprove = template.sections[sectionIndex];
+            if (!sectionToImprove.content.trim()) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section "${sectionToImprove.title}" has no content to analyze. Please provide some initial content before requesting improvement suggestions.`
+                        }]
+                };
+            }
+            // Build prompt for the LLM to generate improvement suggestions
+            const suggestionsPrompt = `
+        # Improvement Suggestions for "${sectionToImprove.title}" Section
+
+        ## Section Purpose
+        ${sectionToImprove.description}
+
+        ## Questions That Should Be Addressed
+        ${sectionToImprove.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+        ## Current Content
+        ${sectionToImprove.content}
+
+        ## Current Completion State
+        ${sectionToImprove.completionState}
+
+        ## Improvement Task
+        Please provide specific suggestions for improving this section content to reach the next level of completion:
+        - If current state is "Not Started" or "Rough", suggest ways to address the key questions more thoroughly
+        - If current state is "Good", suggest ways to enhance the content to reach "Excellent" level
+        - If current state is already "Excellent", suggest any final polish or refinements
+
+        Focus on:
+        1. Missing information that should be added
+        2. Areas that need more concrete details or examples
+        3. Structural improvements to make the content clearer
+        4. Specific questions that remain inadequately addressed
+
+        ## Improvement Suggestions
+        `;
+            return {
+                content: [{
+                        type: "text",
+                        text: suggestionsPrompt
+                    }]
+            };
+        case "evaluate_section":
+            if (sectionIndex === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index is required for the evaluate_section action.`
+                        }],
+                    isError: true
+                };
+            }
+            if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            const sectionToEvaluate = template.sections[sectionIndex];
+            const evaluationPrompt = `
+        # Evaluation Request: "${sectionToEvaluate.title}" Section
+
+        ## Section Purpose
+        ${sectionToEvaluate.description}
+
+        ## Questions That Should Be Addressed
+        ${sectionToEvaluate.questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+        ## Current Content
+        ${sectionToEvaluate.content || "[No content provided]"}
+
+        ## Evaluation Task
+        Please evaluate how well the content addresses the questions above. For each question, determine if it's:
+        - Not addressed at all
+        - Partially addressed but lacking detail
+        - Well addressed with good detail
+        - Comprehensively addressed with excellent detail
+
+        Based on your evaluation, determine the overall completion state:
+        - "Not Started": Most questions are not addressed
+        - "Rough": Questions are partially addressed but lacking detail
+        - "Good": Most questions are well addressed
+        - "Excellent": All questions are comprehensively addressed with excellent detail
+
+        ## Evaluation Results
+        `;
+            return {
+                content: [{
+                        type: "text",
+                        text: evaluationPrompt
+                    }]
+            };
+        case "manage_attachments":
+            if (sectionIndex === undefined || attachmentAction === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index and attachment action are required for the manage_attachments action.`
+                        }],
+                    isError: true
+                };
+            }
+            if (sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Section index ${sectionIndex} is out of range. Valid range: 0-${template.sections.length - 1}`
+                        }],
+                    isError: true
+                };
+            }
+            const sectionForAttachments = template.sections[sectionIndex];
+            // Initialize attachments array if it doesn't exist
+            if (!sectionForAttachments.attachments) {
+                sectionForAttachments.attachments = [];
+            }
+            switch (attachmentAction) {
+                case "add":
+                    if (!attachmentData) {
+                        return {
+                            content: [{
+                                    type: "text",
+                                    text: `Attachment data is required when adding an attachment.`
+                                }],
+                            isError: true
+                        };
+                    }
+                    sectionForAttachments.attachments.push(attachmentData);
+                    return {
+                        content: [{
+                                type: "text",
+                                text: `Added attachment "${attachmentData.name}" to section "${sectionForAttachments.title}".`
+                            }]
+                    };
+                case "remove":
+                    if (attachmentIndex === undefined) {
+                        return {
+                            content: [{
+                                    type: "text",
+                                    text: `Attachment index is required when removing an attachment.`
+                                }],
+                            isError: true
+                        };
+                    }
+                    if (attachmentIndex < 0 || attachmentIndex >= sectionForAttachments.attachments.length) {
+                        return {
+                            content: [{
+                                    type: "text",
+                                    text: `Attachment index ${attachmentIndex} is out of range. Valid range: 0-${sectionForAttachments.attachments.length - 1}`
+                                }],
+                            isError: true
+                        };
+                    }
+                    const removedAttachment = sectionForAttachments.attachments.splice(attachmentIndex, 1)[0];
+                    return {
+                        content: [{
+                                type: "text",
+                                text: `Removed attachment "${removedAttachment.name}" from section "${sectionForAttachments.title}".`
+                            }]
+                    };
+                case "list":
+                    if (sectionForAttachments.attachments.length === 0) {
+                        return {
+                            content: [{
+                                    type: "text",
+                                    text: `No attachments found for section "${sectionForAttachments.title}".`
+                                }]
+                        };
+                    }
+                    let responseText = `# Attachments for "${sectionForAttachments.title}"\n\n`;
+                    sectionForAttachments.attachments.forEach((attachment, index) => {
+                        responseText += `${index}. **${attachment.name}** (${attachment.type}): ${attachment.url}`;
+                        if (attachment.description) {
+                            responseText += `\n   ${attachment.description}`;
+                        }
+                        responseText += "\n\n";
+                    });
+                    return {
+                        content: [{
+                                type: "text",
+                                text: responseText
+                            }]
+                    };
+                default:
+                    return {
+                        content: [{
+                                type: "text",
+                                text: `Unknown attachment action: ${attachmentAction}`
+                            }],
+                        isError: true
+                    };
+            }
+        case "export_document":
+            if (exportFormat === undefined) {
+                return {
+                    content: [{
+                            type: "text",
+                            text: `Export format is required for the export_document action.`
+                        }],
+                    isError: true
+                };
+            }
+            let exportContent = "";
+            let fileName = template.name.replace(/\s+/g, "_").toLowerCase();
+            switch (exportFormat) {
+                case "markdown":
+                    exportContent = documentHelpers.generateDocumentDraft(template);
+                    fileName += ".md";
+                    break;
+                case "html":
+                    exportContent = documentHelpers.exportToHTML(template);
+                    fileName += ".html";
+                    break;
+                case "docx":
+                    exportContent = documentHelpers.exportToDocx(template);
+                    fileName += ".html"; // Using HTML that can be imported to Word
+                    break;
+                case "pdf":
+                    exportContent = documentHelpers.exportToPDF(template);
+                    fileName += ".html"; // In a real app, this would be PDF data
+                    break;
+                default:
+                    return {
+                        content: [{
+                                type: "text",
+                                text: `Unknown format: ${exportFormat}`
+                            }],
+                        isError: true
+                    };
+            }
+            return {
+                content: [
+                    {
+                        type: "text",
+                        text: `# Export Complete: ${template.name} (${exportFormat})\n\nIn a production environment, this would trigger a download of the file "${fileName}".\n\n`
+                    },
+                    {
+                        type: "text",
+                        text: exportFormat === "markdown" ? exportContent : "Preview not available in this interface for non-markdown formats."
+                    }
+                ]
+            };
+        default:
+            return {
+                content: [{
+                        type: "text",
+                        text: `Unknown action: ${action}`
+                    }],
+                isError: true
+            };
+    }
+});
+// Define available prompts for guiding document interviews
+const INTERVIEW_PROMPTS = {
+    "start-interview": {
+        name: "start-interview",
+        description: "Start a guided document interview session",
+        arguments: [
+            {
+                name: "templateId",
+                description: "ID of the document template to use (e.g., 'mini-prd')",
+                required: true
+            }
+        ]
+    },
+    "improve-section": {
+        name: "improve-section",
+        description: "Get suggestions for improving a specific section",
+        arguments: [
+            {
+                name: "templateId",
+                description: "ID of the document template",
+                required: true
+            },
+            {
+                name: "sectionIndex",
+                description: "Index of the section to improve",
+                required: true
+            }
+        ]
+    },
+    "add-attachment": {
+        name: "add-attachment",
+        description: "Add an attachment to a section",
+        arguments: [
+            {
+                name: "templateId",
+                description: "ID of the document template",
+                required: true
+            },
+            {
+                name: "sectionIndex",
+                description: "Index of the section",
+                required: true
+            },
+            {
+                name: "attachmentType",
+                description: "Type of attachment (image, diagram, document, other)",
+                required: true
+            },
+            {
+                name: "attachmentName",
+                description: "Name of the attachment",
+                required: true
+            },
+            {
+                name: "attachmentUrl",
+                description: "URL or path to the attachment",
+                required: true
+            }
+        ]
+    },
+    "export-document": {
+        name: "export-document",
+        description: "Export the document in a specific format",
+        arguments: [
+            {
+                name: "templateId",
+                description: "ID of the document template",
+                required: true
+            },
+            {
+                name: "format",
+                description: "Format to export (markdown, html, docx, pdf)",
+                required: true
+            }
+        ]
+    }
+};
+// Register prompts with the server
+for (const [name, promptDef] of Object.entries(INTERVIEW_PROMPTS)) {
+    // Create an args schema from the prompt definition's arguments
+    const argsSchema = {};
+    for (const arg of promptDef.arguments) {
+        argsSchema[arg.name] = arg.required ? z.string() : z.string().optional();
+    }
+    server.prompt(promptDef.name, argsSchema, async (args) => {
+        switch (promptDef.name) {
+            case "start-interview": {
+                const templateId = args.templateId;
+                const template = documentTemplates[templateId];
+                if (!template) {
+                    throw new Error(`Template "${templateId}" not found. Available templates: ${Object.keys(documentTemplates).join(", ")}`);
+                }
+                return {
+                    messages: [
+                        {
+                            role: "user",
+                            content: {
+                                type: "text",
+                                text: `I'd like to start creating a document using the "${template.name}" template. This template is for ${template.description}.
+
+Let's begin by filling out each section one by one, starting with the Summary/TL;DR section. Could you ask me questions to help me complete this section?
+
+For reference, here are all the sections in this document:
+${template.sections.map(section => `- ${section.title}`).join('\n')}`
+                            }
+                        }
+                    ]
+                };
+            }
+            case "improve-section": {
+                const templateId = args.templateId;
+                const sectionIndex = parseInt(args.sectionIndex, 10);
+                const template = documentTemplates[templateId];
+                if (!template) {
+                    throw new Error(`Template "${templateId}" not found.`);
+                }
+                if (isNaN(sectionIndex) || sectionIndex < 0 || sectionIndex >= template.sections.length) {
+                    throw new Error(`Invalid section index. Must be between 0 and ${template.sections.length - 1}.`);
+                }
+                const section = template.sections[sectionIndex];
+                return {
+                    messages: [
+                        {
+                            role: "user",
+                            content: {
+                                type: "text",
+                                text: `I need help improving the "${section.title}" section of my document. 
+
+Here's the current content:
+"""
+${section.content || "[No content yet]"}
+"""
+
+This section should address the following questions:
+${section.questions.map(q => `- ${q}`).join('\n')}
+
+Current completion state: ${section.completionState}
+
+Please give me specific suggestions to improve this section and ask follow-up questions to help me fill in any missing information.`
+                            }
+                        }
+                    ]
+                };
+            }
+            case "add-attachment": {
+                const templateId = args.templateId;
+                const sectionIndex = parseInt(args.sectionIndex, 10);
+                const attachmentType = args.attachmentType;
+                const attachmentName = args.attachmentName;
+                const attachmentUrl = args.attachmentUrl;
+                return {
+                    messages: [
+                        {
+                            role: "user",
+                            content: {
+                                type: "text",
+                                text: `I want to add a ${attachmentType} attachment called "${attachmentName}" to section ${sectionIndex} of my ${templateId} document. The URL is ${attachmentUrl}.
+
+Could you help me add this attachment and then ask me if I'd like to provide a description for it?`
+                            }
+                        }
+                    ]
+                };
+            }
+            case "export-document": {
+                const templateId = args.templateId;
+                const format = args.format;
+                return {
+                    messages: [
+                        {
+                            role: "user",
+                            content: {
+                                type: "text",
+                                text: `I'd like to export my ${templateId} document in ${format} format. 
+
+Could you help me do that and let me know once it's ready for download?`
+                            }
+                        }
+                    ]
+                };
+            }
+            default:
+                throw new Error(`Prompt implementation not found for: ${promptDef.name}`);
+        }
+    });
+}
+// Start the server
+const startServer = async () => {
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+    console.error("Document Interview Server running...");
+};
+startServer().catch(err => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+});

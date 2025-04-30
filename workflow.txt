@@ -1,0 +1,16 @@
+
+# user asks a question
+
+# section 1.a - helper function 
+# section 2.a - helper function
+
+# document a - tool call 
+# document b - tool call 
+# aggregate sections - tool call 
+
+# llm determines what tool call to make 
+
+# generates each section 
+
+# outputs the entire report by aggregating each section
+

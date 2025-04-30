@@ -1,0 +1,15 @@
+cat > claude_desktop_config.json << 'EOF'
+{
+    "mcpServers": {
+         "interview": {
+            "command": "node",
+            "args": [
+                "/Users/shaunmartinak/ProjectDiamond/document-interview-mcp/dist/interview-mcp.js"
+            ]
+        }
+    }
+}
+EOF
+
+
+/Users/shaunmartinak/ProjectDiamond/document-interview-mcp/dist/interview-mcp.js

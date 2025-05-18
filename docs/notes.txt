@@ -1,0 +1,4 @@
+1/ Build out prompt capabilities
+2/ Add URL's as a specific attachment type and determine best methods for link handling
+3/ Google docs output integration -- templates? Add to output formats
+4/ 

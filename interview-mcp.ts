@@ -846,7 +846,7 @@ server.tool(
     const suggestionsPrompt = `
 # ROLE: Document Improvement Advisor
 
-# TASK: Analyze the provided document section content and generate specific, actionable suggestions for improvement to help the user reach the next level of completion.
+# TASK: Analyze the provided document section content and generate specific, actionable suggestions for improvement to help the user reach the next level of completion. Consider the purpose of the section in the wider scope of the document, analyse all relevant related materials across the full context provided by the user, consider deeper questions or additional dimensions of questioning that could be supportive of producing the highest quality output document, and return these questions to the user if valuable.
 
 # CONTEXT:
 ## Document Template: "${template.name}"
@@ -867,9 +867,9 @@ ${section.content}
 
 # INSTRUCTIONS FOR GENERATING SUGGESTIONS:
 Based on the context above, provide concrete suggestions to improve the content. Focus on:
-1.  **Addressing Gaps:** Identify any guiding questions that are not fully answered.
-2.  **Adding Detail:** Pinpoint areas needing more specific information, examples, or data.
-3.  **Improving Clarity, Conciseness, and Plain English:** Suggest structural changes or rephrasing for better readability, brevity, and simpler language.
+1.  **Addressing Gaps:** Identify any guiding questions that are not fully answered. If there are new or novel questions specific to the content of the overall document that would improve output quality, ask them as well. 
+2.  **Adding Detail:** Pinpoint areas needing more specific information, examples, or data. Check related details across the broader document and related materials to ensure consistency and completeness. Work to improve quality with the user's input.
+3.  **Improving Clarity, Conciseness, and Plain English:** Suggest structural changes or rephrasing for better readability, brevity, and simpler language. The focus is on clear, professional and effective communication. Key terms (technical, industry jargon, etc.) can be useful to an internal audience, but should be explained if necessary.
 4.  **Achieving Next State:** Tailor suggestions based on the *current* state:
     *   If "Not Started" or "Rough": Focus on answering the core questions clearly and concisely.
     *   If "Good": Suggest enhancements for detail, clarity, and conciseness to reach "Excellent".

@@ -394,7 +394,8 @@ const miniPRDTemplate: DocumentTemplate = {
       questions: [
         "What is the product/feature in one sentence?",
         "What is the key value proposition?",
-        "What are the main benefits to users?"
+        "What are the main benefits to users?", 
+        "What is a concise TLDR that captures the product's essence and value proposition in 3 sentences or less?"
       ],
       completionState: "Not Started",
       content: ""

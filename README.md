@@ -1,14 +1,17 @@
 # Document Interview MCP Server
 
-A Model Context Protocol (MCP) server that helps users create structured documents through a conversational interface with Claude.
+A Model Context Protocol (MCP) server that helps users create structured documents through a conversational interface with an LLM like Claude.
 
 ## Features
 
-- Interactive document creation through guided interviews
-- Section-by-section completion with automatic evaluation
-- Rich media attachment support for images, diagrams, and other files
-- Multiple export formats (Markdown, HTML, Word, PDF)
-- Structured prompts for a more natural conversation flow
+- Interactive document creation through guided interviews.
+- Section-by-section completion with LLM-driven evaluation and guidance.
+- Rich media attachment support for images, diagrams, documents, and other file types within document sections.
+- Multiple export formats: functional Markdown and styled HTML. DOCX and PDF exports are currently placeholders that output HTML content.
+- Structured prompts (`start-interview`, `improve-section`, `add-attachment`) to initiate key workflows.
+- A comprehensive `mini-prd` tool that acts as a facade for most server capabilities, streamlining the Mini PRD creation process (including starting, getting questions, updating sections, managing attachments, generating drafts, and exporting).
+- Helper functions for dynamic follow-up questions, status reports, and suggesting next actions.
+- In-memory state management for document templates (currently includes a "Mini PRD" template).
 
 ## Installation
 
@@ -55,44 +58,54 @@ tsc
 
 ### 1. Running the MCP Server
 
+Ensure you have built the project using `npm run build` or `tsc`.
+
 ```bash
-# Run the compiled JavaScript file
+# Run the compiled JavaScript file from the project root
 node dist/interview-mcp.js
 ```
+You should see "Document Interview Server running..." logged to your terminal (stderr).
 
 ### 2. Connecting with Claude
 
 To use this MCP server with Claude:
 
-1. Open Claude in Claude Desktop or at claude.ai
-2. Click the "+" button next to the home icon to start a new conversation
-3. Click on the command menu (/) and select "Run MCP" or type `/mcp`
-4. Enter the command to run the server (typically `node dist/interview-mcp.js`)
-5. Once connected, ask Claude to start a document interview
+1.  Open Claude (e.g., in Claude Desktop).
+2.  Start a new conversation.
+3.  Type `/mcp` in the message field.
+4.  Enter the command to run the server. **You MUST use the absolute path to `dist/interview-mcp.js` on your system.** For example:
+    ```
+    node /Users/yourusername/projects/document-interview-mcp/dist/interview-mcp.js
+    ```
+    Replace `/Users/yourusername/projects/document-interview-mcp/` with the actual path to the project on your machine.
+5.  Click "Run".
+6.  Once connected, you can start interacting with the server.
 
 Example prompts to use with Claude:
 
-- "Let's create a Mini PRD document"
-- "Start an interview for a mini-prd template"
-- "Help me fill out the Summary section"
-- "I want to improve the Timeline section"
-- "Add an image attachment to the Proposal Details section"
-- "Export the document as HTML"
+-   "Let's create a Mini PRD document" (uses the `start-interview` prompt for `templateId: 'mini-prd'`)
+-   "Start an interview for a mini-prd template"
+-   "Use the mini-prd tool to get questions for section 0."
+-   "Help me improve the Summary section of my mini-prd." (could trigger the `improve-section` prompt)
+-   "I want to add an attachment to the Proposal Details section: name 'Architecture Diagram', type 'diagram', url 'http://example.com/arch.png'." (could trigger `add-attachment` prompt or be used with `mini-prd` tool)
+-   "Generate a markdown draft of the mini-prd."
+-   "Export the document as HTML."
 
 ## Available Prompts
 
-The server provides the following built-in prompts:
+The server provides the following built-in prompts that can be invoked by the LLM:
 
-- `start-interview`: Start a guided document creation session
-- `improve-section`: Get suggestions for improving a specific document section
-- `add-attachment`: Add rich media to a document section
-- `export-document`: Generate a document in various formats
+-   `start-interview`: Initiates a guided document creation session for a specified template (e.g., "mini-prd"). Resets template content and attachments.
+-   `improve-section`: Guides the LLM to request improvement suggestions for a specific document section, providing context like section purpose, questions, and current content.
+-   `add-attachment`: Facilitates adding an attachment (name, type, URL) to a specific document section.
+
+*Note: An `export-document` prompt is defined in the source code but is not currently registered with the server, so it cannot be directly invoked as a prompt. Export functionality is available via the `export-document` tool or the `mini-prd` tool with the `export_document` action.*
 
 ## Available Templates
 
 Currently, the system includes:
 
-- **Mini PRD Template**: A 2-page Product Requirements Document template with 8 sections
+-   **Mini PRD Template**: A detailed Product Requirements Document template with sections like Summary, Timeline, Problem Definition, Proposal Details, Success Metrics, Concerns, Partner Teams, and Additional Resources.
 
 ## Extending
 
@@ -108,6 +121,6 @@ You can extend this MCP server by:
 If you encounter issues:
 
 - Make sure you have installed all dependencies correctly
-- Check that you're running the compiled JavaScript file (not the TypeScript file)
-- Verify that Claude has permission to access your local environment
-- Ensure the MCP server is running before attempting to connect Claude 
+- Check that you're running the compiled JavaScript file (`dist/interview-mcp.js`) and not the TypeScript source file (`interview-mcp.ts`).
+- Verify that Claude has been configured with the **correct absolute path** to your `dist/interview-mcp.js` file when using the `/mcp` command.
+- Ensure the MCP server is running in your terminal before attempting to connect Claude (look for the "Document Interview Server running..." message). 

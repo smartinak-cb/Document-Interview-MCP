@@ -41,7 +41,7 @@ const server = new McpServer({
 
 -   **`name` & `version`:** Basic identification for the server.
 -   **`capabilities`:** Declares which MCP features the server supports. Here, `prompts: {}` explicitly enables the prompts feature, allowing the server to define named conversation starters that the client (host LLM) can invoke. Tools are enabled implicitly when `server.tool()` is called.
--   **`zod`:** We import `zod` early on. It's a popular library used throughout this server to define schemas for tool/prompt arguments and data structures, ensuring type safety and providing validation.
+-   **`zod`:** We import `zod` -- a popular library used throughout this server to define schemas for tool/prompt arguments and data structures, ensuring type safety and providing validation.
 
 The server version is now `1.0.1`.
 

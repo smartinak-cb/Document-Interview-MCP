@@ -4,7 +4,7 @@ import { z, ZodTypeAny } from "zod";
 
 // Define schemas reused for type safety
 const attachmentTypeSchema = z.enum(["image", "diagram", "document", "other"]);
-const exportFormatSchema = z.enum(["markdown", "html", "docx", "pdf"]);
+const exportFormatSchema = z.enum(["markdown", "docx", "pdf"]);
 const completionStateSchema = z.enum(["Not Started", "Rough", "Good", "Excellent"]);
 const attachmentActionSchema = z.enum(["add", "remove", "list"]);
 
@@ -113,6 +113,11 @@ const documentHelpers = {
     let document = `# ${template.name}\n\n`;
     document += `${template.description}\n\n`; // Add description below title
 
+    // Special handling for PPS document format
+    if (template.name.includes("PPS") || template.name.includes("Problem and Proposed Solution")) {
+      return documentHelpers.generatePPSDocumentDraft(template);
+    }
+
     // Generate table of contents
     document += `## Table of Contents\n\n`;
     for (const section of template.sections) {
@@ -154,6 +159,110 @@ const documentHelpers = {
         }
       }
        document += `---\n\n`; // Add horizontal rule between sections
+    }
+
+    return document;
+  },
+
+  // Generate PPS-specific document format
+  generatePPSDocumentDraft: (template: DocumentTemplate): string => {
+    let document = "";
+    
+    // Extract section contents
+    const tldrSection = template.sections.find(s => s.title === "TL;DR");
+    const metadataSection = template.sections.find(s => s.title === "Document Metadata");
+    const problemSection = template.sections.find(s => s.title === "Problem");
+    const solutionSection = template.sections.find(s => s.title === "Proposed Solution");
+    const optionsSection = template.sections.find(s => s.title === "Options Analysis");
+
+    // Parse metadata if available
+    let author = "TBD", status = "WIP", date = "TBD";
+    if (metadataSection && metadataSection.content.trim()) {
+      const lines = metadataSection.content.split('\n');
+      for (const line of lines) {
+        if (line.toLowerCase().includes('author')) {
+          author = line.split(':')[1]?.trim() || author;
+        } else if (line.toLowerCase().includes('status')) {
+          status = line.split(':')[1]?.trim() || status;
+        } else if (line.toLowerCase().includes('date')) {
+          date = line.split(':')[1]?.trim() || date;
+        }
+      }
+    }
+
+    // PPS Header Format
+    document += `P/PS: ${template.name.replace("Problem and Proposed Solution (PPS)", "").trim() || "[Title]"}\n\n`;
+    
+    // TL;DR
+    if (tldrSection && tldrSection.content.trim()) {
+      document += `**TLDR:** ${tldrSection.content.trim()}\n\n`;
+    } else {
+      document += `**TLDR:** [1-2 sentence summary]\n\n`;
+    }
+
+    // Metadata
+    document += `**Author:** ${author}\n`;
+    document += `**Status:** ${status}\n`;
+    document += `**Date:** ${date}\n\n`;
+
+    // Problem Section
+    document += `## Problem\n\n`;
+    if (problemSection && problemSection.content.trim()) {
+      // Ensure bullet point formatting
+      const problemContent = problemSection.content.trim();
+      if (!problemContent.includes('•') && !problemContent.includes('*') && !problemContent.includes('-')) {
+        // Convert to bullet points if not already formatted
+        const lines = problemContent.split('\n').filter(line => line.trim());
+        for (const line of lines) {
+          document += `● ${line.trim()}\n`;
+        }
+      } else {
+        document += problemContent.replace(/[*-]/g, '●') + '\n';
+      }
+    } else {
+      document += `● [Problem description needed]\n`;
+    }
+    document += `\n`;
+
+    // Proposed Solution Section
+    document += `## Proposed Solution\n\n`;
+    if (solutionSection && solutionSection.content.trim()) {
+      // Ensure bullet point formatting
+      const solutionContent = solutionSection.content.trim();
+      if (!solutionContent.includes('•') && !solutionContent.includes('*') && !solutionContent.includes('-')) {
+        // Convert to bullet points if not already formatted
+        const lines = solutionContent.split('\n').filter(line => line.trim());
+        for (const line of lines) {
+          document += `● ${line.trim()}\n`;
+        }
+      } else {
+        document += solutionContent.replace(/[*-]/g, '●') + '\n';
+      }
+    } else {
+      document += `● [Solution description needed]\n`;
+    }
+    document += `\n`;
+
+    // Options Analysis Table
+    document += `## Options Analysis\n\n`;
+    if (optionsSection && optionsSection.content.trim()) {
+      // Try to parse options from content and format as table
+      const content = optionsSection.content.trim();
+      if (content.includes('|') || content.toLowerCase().includes('option')) {
+        // Content might already be formatted, use as-is
+        document += content + '\n';
+      } else {
+        // Convert to simple table format
+        document += `| Option | Pros | Cons |\n`;
+        document += `|--------|------|------|\n`;
+        document += `| [Option details from content] | [Pros] | [Cons] |\n`;
+        document += `\n**Content to organize:**\n${content}\n`;
+      }
+    } else {
+      document += `| Option | Pros | Cons |\n`;
+      document += `|--------|------|------|\n`;
+      document += `| Option 1 | [Pros] | [Cons] |\n`;
+      document += `| Option 2 | [Pros] | [Cons] |\n`;
     }
 
     return document;
@@ -231,6 +340,11 @@ const documentHelpers = {
 
   // Export document to HTML format with professional styling
   exportToHTML: (template: DocumentTemplate): string => {
+    // Special handling for PPS documents
+    if (template.name.includes("PPS") || template.name.includes("Problem and Proposed Solution")) {
+      return documentHelpers.exportPPSToHTML(template);
+    }
+
     let html = `<!DOCTYPE html>
 <html>
 <head>
@@ -265,7 +379,7 @@ const documentHelpers = {
     for (const section of template.sections) {
       const slug = section.title.replace(/[^\w\s]/g, "").replace(/\s+/g, "-").toLowerCase();
       html += `
-      <li><a href="#${slug}">${section.title}</a> <span class="status ${section.completionState.toLowerCase()}">${section.completionState}</span></li>`;
+      <li><a href="#${slug}">${section.title}</a> <span class="status ${section.completionState.toLowerCase().replace(' ', '-')}">${section.completionState}</span></li>`;
     }
     
     html += `
@@ -339,17 +453,186 @@ const documentHelpers = {
     
     return html;
   },
-  
-  // Export document to Word-compatible format
-   // Placeholder for now -- output is the same as HTML
-  exportToDocx: (template: DocumentTemplate): string => {
-    return documentHelpers.exportToHTML(template);
+
+  // Export PPS document to HTML with specific styling
+  exportPPSToHTML: (template: DocumentTemplate): string => {
+    // Extract section contents
+    const tldrSection = template.sections.find(s => s.title === "TL;DR");
+    const metadataSection = template.sections.find(s => s.title === "Document Metadata");
+    const problemSection = template.sections.find(s => s.title === "Problem");
+    const solutionSection = template.sections.find(s => s.title === "Proposed Solution");
+    const optionsSection = template.sections.find(s => s.title === "Options Analysis");
+
+    // Parse metadata if available
+    let author = "TBD", status = "WIP", date = "TBD";
+    if (metadataSection && metadataSection.content.trim()) {
+      const lines = metadataSection.content.split('\n');
+      for (const line of lines) {
+        if (line.toLowerCase().includes('author')) {
+          author = line.split(':')[1]?.trim() || author;
+        } else if (line.toLowerCase().includes('status')) {
+          status = line.split(':')[1]?.trim() || status;
+        } else if (line.toLowerCase().includes('date')) {
+          date = line.split(':')[1]?.trim() || date;
+        }
+      }
+    }
+
+    let html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>P/PS: ${template.name}</title>
+  <style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; max-width: 800px; margin: 0 auto; padding: 20px; }
+    .pps-header { background: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 30px; }
+    .pps-title { font-size: 1.5em; font-weight: bold; margin-bottom: 15px; color: #333; }
+    .pps-tldr { font-size: 1.1em; margin-bottom: 15px; padding: 10px; background: #e3f2fd; border-radius: 5px; }
+    .pps-metadata { display: flex; gap: 20px; font-size: 0.95em; color: #555; }
+    .pps-metadata span { white-space: nowrap; }
+    h2 { color: #444; margin-top: 30px; border-bottom: 2px solid #ddd; padding-bottom: 8px; }
+    .bullet-content { margin: 10px 0; }
+    .bullet-content li { margin: 5px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    th, td { border: 1px solid #ddd; padding: 12px; text-align: left; vertical-align: top; }
+    th { background-color: #f5f5f5; font-weight: bold; }
+    tr:nth-child(even) { background-color: #f9f9f9; }
+    .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.8em; font-weight: bold; }
+    .status-wip { background: #fff3cd; color: #856404; }
+    .status-draft { background: #cce5ff; color: #004085; }
+    .status-final { background: #d4edda; color: #155724; }
+  </style>
+</head>
+<body>
+  <div class="pps-header">
+    <div class="pps-title">P/PS: ${template.name.replace("Problem and Proposed Solution (PPS)", "").trim() || "[Document Title]"}</div>
+    <div class="pps-tldr">
+      <strong>TLDR:</strong> ${tldrSection && tldrSection.content.trim() ? tldrSection.content.trim() : "[1-2 sentence summary needed]"}
+    </div>
+    <div class="pps-metadata">
+      <span><strong>Author:</strong> ${author}</span>
+      <span><strong>Status:</strong> <span class="status-badge status-${status.toLowerCase()}">${status}</span></span>
+      <span><strong>Date:</strong> ${date}</span>
+    </div>
+  </div>
+
+  <h2>Problem</h2>
+  <div class="bullet-content">`;
+
+    if (problemSection && problemSection.content.trim()) {
+      const problemContent = problemSection.content.trim();
+      const lines = problemContent.split('\n').filter(line => line.trim());
+      html += `<ul>`;
+      for (const line of lines) {
+        const cleanLine = line.replace(/^[●*-]\s*/, '').trim();
+        if (cleanLine) {
+          html += `<li>${cleanLine}</li>`;
+        }
+      }
+      html += `</ul>`;
+    } else {
+      html += `<ul><li><em>[Problem description needed]</em></li></ul>`;
+    }
+
+    html += `
+  </div>
+
+  <h2>Proposed Solution</h2>
+  <div class="bullet-content">`;
+
+    if (solutionSection && solutionSection.content.trim()) {
+      const solutionContent = solutionSection.content.trim();
+      const lines = solutionContent.split('\n').filter(line => line.trim());
+      html += `<ul>`;
+      for (const line of lines) {
+        const cleanLine = line.replace(/^[●*-]\s*/, '').trim();
+        if (cleanLine) {
+          html += `<li>${cleanLine}</li>`;
+        }
+      }
+      html += `</ul>`;
+    } else {
+      html += `<ul><li><em>[Solution description needed]</em></li></ul>`;
+    }
+
+    html += `
+  </div>
+
+  <h2>Options Analysis</h2>`;
+
+    if (optionsSection && optionsSection.content.trim()) {
+      const content = optionsSection.content.trim();
+      if (content.includes('|')) {
+        // Convert markdown table to HTML
+        const lines = content.split('\n');
+        let inTable = false;
+        html += `<table>`;
+        for (const line of lines) {
+          if (line.includes('|')) {
+            const cells = line.split('|').map(cell => cell.trim()).filter(cell => cell);
+            if (cells.length > 0 && !line.includes('---')) {
+              if (!inTable) {
+                html += `<tr>`;
+                for (const cell of cells) {
+                  html += `<th>${cell}</th>`;
+                }
+                html += `</tr>`;
+                inTable = true;
+              } else {
+                html += `<tr>`;
+                for (const cell of cells) {
+                  html += `<td>${cell}</td>`;
+                }
+                html += `</tr>`;
+              }
+            }
+          }
+        }
+        html += `</table>`;
+      } else {
+        html += `<div class="bullet-content">${content.replace(/\n/g, '<br>')}</div>`;
+      }
+    } else {
+      html += `
+    <table>
+      <tr>
+        <th>Option</th>
+        <th>Pros</th>
+        <th>Cons</th>
+      </tr>
+      <tr>
+        <td><em>[Option 1]</em></td>
+        <td><em>[Pros]</em></td>
+        <td><em>[Cons]</em></td>
+      </tr>
+      <tr>
+        <td><em>[Option 2]</em></td>
+        <td><em>[Pros]</em></td>
+        <td><em>[Cons]</em></td>
+      </tr>
+    </table>`;
+    }
+
+    html += `
+</body>
+</html>`;
+
+    return html;
   },
   
-  // Export document to PDF-compatible format
-  // Placeholder for now -- output is the same as HTML
+  // Export document to Word-compatible format
+  exportToDocx: (template: DocumentTemplate): string => {
+    // Placeholder - in a real implementation, this would generate actual DOCX format
+    const markdownContent = documentHelpers.generateDocumentDraft(template);
+    return `DOCX Export Placeholder:\n\n${markdownContent}`;
+  },
+  
+  // Export document to PDF-compatible format  
   exportToPDF: (template: DocumentTemplate): string => {
-    return documentHelpers.exportToHTML(template);
+    // Placeholder - in a real implementation, this would generate actual PDF format
+    const markdownContent = documentHelpers.generateDocumentDraft(template);
+    return `PDF Export Placeholder:\n\n${markdownContent}`;
   }
 };
 
@@ -358,20 +641,18 @@ const documentHelpers = {
  * 
  * The system provides multiple export formats with professional formatting:
  * 
- * 1. HTML EXPORT WITH STYLING
- * The exportToHTML function generates a professionally styled HTML document with:
- *   - Responsive CSS styling for clean presentation
- *   - Color-coded status indicators for each section
- *   - Formatted table of contents with navigation links
- *   - Proper rendering of attachments based on their type
- *   - Visual distinction between complete and incomplete sections
- *   - Image embedding for visual attachments
+ * 1. MARKDOWN EXPORT
+ * The generateDocumentDraft function creates well-formatted markdown with:
+ *   - Table of contents with navigation links
+ *   - Proper section organization and status indicators
+ *   - Special PPS formatting for Problem and Proposed Solution documents
+ *   - Support for attachments and bullet point formatting
  * 
  * 2. DOCX COMPATIBILITY
  * The exportToDocx function creates Word-compatible output that:
+ *   - Uses markdown as the base format for easy conversion
  *   - Maintains document structure for office use
- *   - Preserves formatting and styling
- *   - Can be further edited in Microsoft Word
+ *   - Can be further processed by document conversion tools
  * 
  * 3. PDF COMPATIBILITY
  * The exportToPDF function generates standardized documents for:
@@ -490,6 +771,103 @@ const miniPRDTemplate: DocumentTemplate = {
 // Register the template
 documentTemplates["mini-prd"] = miniPRDTemplate;
 
+// Create PPS template
+const ppsTemplate: DocumentTemplate = {
+  name: "Problem and Proposed Solution (PPS)",
+  description: "A hyper-concise document to surface issues and outline solution options for decision-making",
+  sections: [
+    {
+      title: "TL;DR",
+      description: "1-2 sentence executive summary",
+      questions: [
+        "What is the core issue and proposed solution in 1-2 sentences?"
+      ],
+      completionState: "Not Started",
+      content: ""
+    },
+    {
+      title: "Document Metadata",
+      description: "Author, status, and date information",
+      questions: [
+        "Who is the author?",
+        "What is the current status? (e.g., WIP, Draft, Final)",
+        "What is today's date?"
+      ],
+      completionState: "Not Started",
+      content: ""
+    },
+    {
+      title: "Problem",
+      description: "Clear description of the issue using bullet points and plain language",
+      questions: [
+        "What specific problem needs to be solved?",
+        "What are the key pain points or symptoms?",
+        "What evidence or data supports this being a problem?",
+        "Who is impacted by this problem?"
+      ],
+      completionState: "Not Started",
+      content: ""
+    },
+    {
+      title: "Proposed Solution",
+      description: "Recommended approach using bullet points and plain language",
+      questions: [
+        "What is your recommended solution?",
+        "How does this solution directly address the problem?",
+        "What are the key implementation steps?",
+        "What resources or support is needed?"
+      ],
+      completionState: "Not Started",
+      content: ""
+    },
+    {
+      title: "Options Analysis",
+      description: "Comparison table of solution options with pros and cons",
+      questions: [
+        "What are the different solution options to consider?",
+        "For each option, what are the main pros?",
+        "For each option, what are the main cons?",
+        "Which option do you recommend and why?",
+        "What are the decision criteria for choosing between options?"
+      ],
+      completionState: "Not Started",
+      content: ""
+    }
+  ]
+};
+
+// Register the PPS template
+documentTemplates["pps"] = ppsTemplate;
+
+// Tool for listing available document types
+server.tool(
+  "list-document-types",
+  {},
+  async () => {
+    const availableTemplates = Object.entries(documentTemplates).map(([id, template]) => ({
+      id,
+      name: template.name,
+      description: template.description
+    }));
+
+    let response = `# Available Document Types\n\nPlease choose which type of document you'd like to create:\n\n`;
+    
+    availableTemplates.forEach((template, index) => {
+      response += `${index + 1}. **${template.name}** (ID: \`${template.id}\`)\n`;
+      response += `   ${template.description}\n\n`;
+    });
+
+    response += `To begin, use the 'start-document-interview' tool with the appropriate templateId, or ask me to start a specific document type.`;
+
+    return {
+      content: [{ 
+        type: "text", 
+        text: response
+      }]
+    };
+  }
+);
+
 // Define tools for the MCP server
 
 // Tool for LLM-based evaluation of section content
@@ -549,9 +927,34 @@ Based on your evaluation, determine the overall completion state using *only* on
 server.tool(
   "start-document-interview",
   {
-    templateId: z.string().describe("ID of the document template to use (e.g., 'mini-prd')")
+    templateId: z.string().optional().describe("ID of the document template to use (e.g., 'mini-prd', 'pps'). If not provided, shows available document types.")
   },
   async ({ templateId }) => {
+    // If no templateId provided, show document type selection
+    if (!templateId) {
+      const availableTemplates = Object.entries(documentTemplates).map(([id, template]) => ({
+        id,
+        name: template.name,
+        description: template.description
+      }));
+
+      let response = `# Choose Document Type\n\nWhich type of document would you like to create?\n\n`;
+      
+      availableTemplates.forEach((template, index) => {
+        response += `${index + 1}. **${template.name}** (ID: \`${template.id}\`)\n`;
+        response += `   ${template.description}\n\n`;
+      });
+
+      response += `Please call this tool again with your chosen templateId, or let me know which document type you'd like to start.`;
+
+      return {
+        content: [{ 
+          type: "text", 
+          text: response
+        }]
+      };
+    }
+
     const template = documentTemplates[templateId];
     
     if (!template) {
@@ -574,7 +977,7 @@ server.tool(
     return {
       content: [{ 
         type: "text", 
-        text: `# Starting Interview for "${template.name}"\n\n${template.description}\n\nLet's begin with the first section. Use the 'get-section-questions' tool with sectionIndex 0 to get the questions.` 
+        text: `# Starting Interview for "${template.name}"\n\n${template.description}\n\nThis document has ${template.sections.length} sections to complete. Let's begin with the first section.\n\nUse the 'get-section-questions' tool with sectionIndex 0 to get the questions for "${template.sections[0].title}".` 
       }]
     };
   }
@@ -1091,22 +1494,16 @@ server.tool(
         fileName += ".md";
         break;
         
-      case "html":
-        exportContent = documentHelpers.exportToHTML(template);
-        mimeType = "text/html";
-        fileName += ".html";
-        break;
-        
       case "docx":
         exportContent = documentHelpers.exportToDocx(template);
         mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-        fileName += ".html"; // Using HTML that can be imported to Word
+        fileName += ".docx";
         break;
         
       case "pdf":
         exportContent = documentHelpers.exportToPDF(template);
         mimeType = "application/pdf";
-        fileName += ".html"; // In a real app, this would be PDF data
+        fileName += ".pdf";
         break;
         
       default:
@@ -1129,8 +1526,8 @@ server.tool(
         },
         {
           type: "text",
-          text: (format === "markdown" || format === "html") ? exportContent : "Preview not available for this format in this interface."
-        } // Show HTML preview too
+          text: format === "markdown" ? exportContent : "Preview not available for this format in this interface."
+        }
       ]
     };
   }
@@ -1145,7 +1542,6 @@ server.tool(
  * 1. MULTIPLE FORMAT SUPPORT
  * The tool supports several output formats to meet different needs:
  *   - Markdown: Simple text format for easy editing and version control
- *   - HTML: Rich web-ready format with CSS styling
  *   - DOCX: Microsoft Word compatible format for office environments
  *   - PDF: Standardized format for formal distribution
  * 
@@ -1154,15 +1550,15 @@ server.tool(
  *   - Consistent styling and formatting
  *   - Proper handling of attachments
  *   - Readable layout and organization
- *   - Table of contents and navigation
+ *   - Table of contents and navigation (for markdown)
  * 
- * 3. MINI-PRD INTEGRATION
+ * 3. MINI-PRD AND PPS INTEGRATION
  * The mini-prd tool integrates export functionality through the
  * export_document action, providing a unified interface for document creation,
- * editing, and exporting.
+ * editing, and exporting. Special formatting is applied for PPS documents.
  * 
  * These export tools enhance the document system by making the final documents
- * usable in different contexts and applications, from web viewing to office
+ * usable in different contexts and applications, from markdown editing to office
  * sharing to formal distribution.
  **************************************************************************/
 
@@ -1423,15 +1819,14 @@ Based on your evaluation, determine the overall completion state using *only* on
           return { content: [{ type: "text", text: "Export format is required." }], isError: true };
         }
         // Logic from export-document handler
-        let exportContent = ""; let mimeType = ""; let fileName = template.name.replace(/s+/g, "_").toLowerCase();
+        let exportContent = ""; let mimeType = ""; let fileName = template.name.replace(/\s+/g, "_").toLowerCase();
         switch (exportFormat) {
             case "markdown": exportContent = documentHelpers.generateDocumentDraft(template); mimeType = "text/markdown"; fileName += ".md"; break;
-            case "html": exportContent = documentHelpers.exportToHTML(template); mimeType = "text/html"; fileName += ".html"; break;
-            case "docx": exportContent = documentHelpers.exportToDocx(template); mimeType = "app/vnd.ooxml...doc"; fileName += ".html"; break;
-            case "pdf": exportContent = documentHelpers.exportToPDF(template); mimeType = "application/pdf"; fileName += ".html"; break;
+            case "docx": exportContent = documentHelpers.exportToDocx(template); mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; fileName += ".docx"; break;
+            case "pdf": exportContent = documentHelpers.exportToPDF(template); mimeType = "application/pdf"; fileName += ".pdf"; break;
             default: return { content: [{ type: "text", text: `Unknown format: ${exportFormat}` }], isError: true }; // Should be caught by Zod enum
         }
-        return { content: [ { type: "text", text: `# Export Complete: ${template.name} (${exportFormat})...\n\nFile: "${fileName}"\n(In a real app, this would trigger a download).\n\n` }, { type: "text", text: (exportFormat === "markdown" || exportFormat === "html") ? exportContent : "Preview not available..." } ] };
+        return { content: [ { type: "text", text: `# Export Complete: ${template.name} (${exportFormat})\n\nFile: "${fileName}"\n(In a real app, this would trigger a download).\n\n` }, { type: "text", text: exportFormat === "markdown" ? exportContent : "Preview not available for this format in this interface." } ] };
       }
 
       default:
@@ -1451,6 +1846,12 @@ const INTERVIEW_PROMPTS = {
     arguments: [
       { name: "templateId", description: "ID of the document template to use (e.g., 'mini-prd')", required: true }
     ]
+  },
+  // Prompt for starting a PPS interview
+  "start-pps": {
+    name: "start-pps",
+    description: "Start a Problem and Proposed Solution (PPS) document interview",
+    arguments: []
   },
   // Prompt for improving a specific section
   "improve-section": {
@@ -1479,7 +1880,7 @@ const INTERVIEW_PROMPTS = {
     description: "Export the document in a specific format",
     arguments: [
       { name: "templateId", description: "ID of the document template", required: true },
-      { name: "format", description: "Format to export (markdown, html, docx, pdf)", required: true }
+      { name: "format", description: "Format to export (markdown, docx, pdf)", required: true }
     ]
   }
 };
@@ -1524,6 +1925,15 @@ for (const promptDef of Object.values(INTERVIEW_PROMPTS)) {
           // Enhanced initial message
           return {
             messages: [{ role: "user", content: { type: "text", text: `Okay, let's start filling out the "${template.name}" document. It's designed for: ${template.description}.\n\nI'll guide you section by section. Remember to keep the synthesized answers for each section clear, concise, and in plain English.\n\nFirst, I need the questions for the initial section.\nPlease use the 'get-section-questions' tool (or the 'mini-prd' tool with action 'get_questions') and provide the argument \`sectionIndex: 0\`.` } }]
+          };
+        }
+
+        case "start-pps": {
+          const template = documentTemplates["pps"];
+          if (!template) { throw new Error(`PPS template not found.`); }
+          template.sections.forEach(s => { s.content = ""; s.completionState = "Not Started"; s.attachments = []; });
+          return {
+            messages: [{ role: "user", content: { type: "text", text: `Let's create a Problem and Proposed Solution (PPS) document. This format is designed for hyper-concise communication using bullet points and plain language.\n\n**Key PPS Principles:**\n• Keep everything brief and to the point\n• Use bullet points for clarity\n• Write in plain, non-promotional language\n• Focus on helping stakeholders make quick decisions\n\nI'll guide you through the 5 sections: TL;DR, Document Metadata, Problem, Proposed Solution, and Options Analysis.\n\nTo start, please use the 'pps' tool with action 'get_questions' and sectionIndex 0, or ask me to begin with the first section.` } }]
           };
         }
 
@@ -1580,3 +1990,276 @@ for (const promptDef of Object.values(INTERVIEW_PROMPTS)) {
     }
   );
 }
+
+// Create specialized PPS tool
+server.tool(
+  "pps",
+  {
+    action: z.enum([
+      "start",
+      "get_questions", 
+      "update_section",
+      "get_status",
+      "get_next_section",
+      "generate_draft",
+      "get_improvement_suggestions",
+      "evaluate_section",
+      "manage_attachments",
+      "export_document"
+    ]).describe("Action for the PPS workflow"),
+    sectionIndex: z.number().int().min(0).optional().describe("Section index (0-4) if applicable"),
+    content: z.string().optional().describe("Section content if updating a section"),
+    evaluationResult: completionStateSchema.optional().describe("LLM's evaluation of content quality (required for update_section)"),
+    attachmentAction: attachmentActionSchema.optional().describe("Attachment action if managing attachments"),
+    attachmentData: z.object({
+        name: z.string(),
+        type: attachmentTypeSchema,
+        url: z.string().url(),
+        description: z.string().optional()
+    }).optional().describe("Attachment data when adding an attachment"),
+    attachmentIndex: z.number().int().min(0).optional().describe("Index of attachment to remove"),
+    exportFormat: exportFormatSchema.optional().describe("Format to export the document to")
+  },
+  async (params) => {
+    const {
+      action,
+      sectionIndex,
+      content,
+      evaluationResult,
+      attachmentAction,
+      attachmentData,
+      attachmentIndex,
+      exportFormat
+    } = params;
+
+    const templateId = "pps"; // Hardcoded for this tool
+
+    // Get template safely
+    const template = documentTemplates[templateId];
+    if (!template) {
+      return { content: [{ type: "text", text: `Template "${templateId}" not found.` }], isError: true };
+    }
+
+    // Helper to check section index validity
+    const checkSectionIndex = (idx: number | undefined): boolean => {
+        return idx !== undefined && idx >= 0 && idx < template.sections.length;
+    }
+
+    // Execute Logic - same as mini-prd but tailored for PPS
+    switch (action) {
+      case "start": {
+        template.sections.forEach(section => {
+          section.content = "";
+          section.completionState = "Not Started";
+          section.attachments = [];
+        });
+        return {
+          content: [{ type: "text", text: `# Starting PPS Interview for "${template.name}"\n\n${template.description}\n\nThis is a concise document focused on plain language and bullet points. Let's begin with the first section.\n\nUse the 'get-section-questions' tool (or pps action 'get_questions') with sectionIndex 0 to get the questions for "${template.sections[0].title}".` }]
+        };
+      }
+
+      case "get_questions": {
+        if (!checkSectionIndex(sectionIndex)) {
+          return { content: [{ type: "text", text: `Valid section index (0-${template.sections.length - 1}) is required.` }], isError: true };
+        }
+        const section = template.sections[sectionIndex!];
+        let response = `# Questions for "${section.title}"\n\n`;
+        response += `## Section Description\n${section.description}\n\n`;
+        response += `**Remember:** Keep answers concise, use bullet points, and plain language.\n\n`;
+        
+        if (section.content?.trim() && section.completionState !== 'Not Started') {
+             response += `## Current Content Summary\n${section.content.substring(0, 150)}...\n\n`;
+             response += `## Follow-up / Refinement Questions\n`;
+             const followUps = documentHelpers.generateFollowUpQuestions(section);
+             if (followUps.length > 0) { followUps.forEach(q => response += `- ${q}\n`); }
+             else { response += `- No specific follow-up questions generated.\n`; }
+        } else {
+             response += `## Primary Questions\n`;
+             section.questions.forEach(q => response += `- ${q}\n`);
+        }
+        response += `\n## Current Completion State\n${section.completionState}`;
+        response += `\n\nOnce you have the user's response, use 'evaluate-section-quality' (or pps action 'evaluate_section'), then use 'update-document-section' (or pps action 'update_section').`;
+        return { content: [{ type: "text", text: response }] };
+      }
+
+      case "update_section": {
+        if (!checkSectionIndex(sectionIndex) || content === undefined || evaluationResult === undefined) {
+          return { content: [{ type: "text", text: "Valid sectionIndex, content, and evaluationResult are required." }], isError: true };
+        }
+        template.sections[sectionIndex!].content = content;
+        const prevState = template.sections[sectionIndex!].completionState;
+        template.sections[sectionIndex!].completionState = evaluationResult;
+        let stateChangeMsg = prevState !== evaluationResult ? `\nSection status changed from "${prevState}" to "${evaluationResult}".` : "";
+        const nextStepsGuide = documentHelpers.displayStatusAndPromptForNextAction(template, sectionIndex);
+        return { content: [{ type: "text", text: `Updated section "${template.sections[sectionIndex!].title}".${stateChangeMsg}\n\n${nextStepsGuide}` }] };
+      }
+
+      case "get_status": {
+        const statusReport = documentHelpers.generateStatusReport(template);
+        return { content: [{ type: "text", text: statusReport }] };
+      }
+
+      case "get_next_section": {
+        const nextIncomplete = documentHelpers.getNextIncompleteSection(template.sections);
+        if (!nextIncomplete) {
+            return { content: [{ type: "text", text: `All sections have reached at least "Good" completion status.\n\n${documentHelpers.displayStatusAndPromptForNextAction(template)}` }] };
+        }
+        return { content: [{ type: "text", text: `# Next Section to Complete\n\n**Section:** "${nextIncomplete.section.title}" (index: ${nextIncomplete.index})\n**Current State:** ${nextIncomplete.section.completionState}\n\nUse 'get-section-questions' (or pps action 'get_questions') with sectionIndex ${nextIncomplete.index}.` }] };
+      }
+
+      case "generate_draft": {
+        const draft = documentHelpers.generateDocumentDraft(template);
+        return { content: [{ type: "text", text: draft }] };
+      }
+
+      case "get_improvement_suggestions": {
+        if (!checkSectionIndex(sectionIndex)) {
+          return { content: [{ type: "text", text: `Valid section index (0-${template.sections.length - 1}) is required.` }], isError: true };
+        }
+        const section = template.sections[sectionIndex!];
+        if (!section.content.trim()) { return { content: [{ type: "text", text: `Section "${section.title}" has no content to analyze.` }], isError: true }; }
+        const suggestionsPrompt = `
+# ROLE: PPS Document Improvement Advisor
+
+# TASK: Analyze the provided PPS section content and generate specific, actionable suggestions for improvement focused on conciseness, bullet points, and plain language.
+
+# CONTEXT:
+## Document Template: "${template.name}" (Problem and Proposed Solution)
+## Section Being Analyzed: "${section.title}" (Index ${sectionIndex})
+
+## Section's Purpose:
+${section.description}
+
+## Guiding Questions (Content should address these):
+${section.questions.map((q, i) => `- ${q}`).join('\n')}
+
+## Current Section Content:
+"""
+${section.content}
+"""
+
+## Current Completion State: ${section.completionState}
+
+# PPS-SPECIFIC IMPROVEMENT CRITERIA:
+Focus on these PPS document principles:
+1.  **Hyper-conciseness:** Every word should add value. Eliminate unnecessary phrases.
+2.  **Bullet point format:** Content should use bullet points for maximum clarity.
+3.  **Plain language:** Avoid jargon, use simple terms, maintain non-promotional tone.
+4.  **Decision-focused:** Content should help stakeholders make quick decisions.
+
+# INSTRUCTIONS FOR GENERATING SUGGESTIONS:
+Based on the PPS principles above, provide concrete suggestions to improve the content:
+1.  **Addressing Gaps:** Identify any guiding questions that are not fully answered.
+2.  **Enhancing Conciseness:** Point out verbose areas that can be shortened.
+3.  **Improving Format:** Suggest better bullet point organization.
+4.  **Simplifying Language:** Recommend simpler, clearer phrasing.
+
+# REQUIRED OUTPUT:
+- Present the suggestions clearly to the user in a helpful, advisory tone.
+- **CRITICAL: DO NOT just return this instruction block. Execute the task and provide the actual suggestions.**
+
+# IMPROVEMENT SUGGESTIONS (Generate these below and present to the user):
+`;
+         return { content: [{ type: "text", text: suggestionsPrompt }] };
+      }
+
+      case "evaluate_section": {
+          if (!checkSectionIndex(sectionIndex)) {
+           return { content: [{ type: "text", text: `Valid section index (0-${template.sections.length - 1}) is required.` }], isError: true };
+         }
+         const section = template.sections[sectionIndex!];
+         const evaluationPrompt = `
+# ROLE: PPS Content Quality Evaluator
+
+# TASK: Evaluate the provided PPS section content based on the guiding questions and PPS document principles.
+
+# CONTEXT:
+## Section Being Evaluated: "${section.title}"
+
+## Section's Purpose:
+${section.description}
+
+## Guiding Questions (Content should address these):
+${section.questions.map((q, i) => `- ${q}`).join('\n')}
+
+## Current Section Content:
+"""
+${section.content || "[No content provided yet]"}
+"""
+
+# PPS EVALUATION CRITERIA:
+Assess how well the content meets PPS document standards:
+- **Completeness:** Are all questions answered?
+- **Conciseness:** Is the content hyper-concise without unnecessary words?
+- **Format:** Does it use bullet points effectively?
+- **Plain Language:** Is it written in simple, clear, non-promotional language?
+- **Decision-focused:** Does it help stakeholders make quick decisions?
+
+# REQUIRED OUTPUT FORMAT:
+Based on your evaluation, determine the overall completion state using *only* one of the following strings:
+- "Not Started": Most questions are not addressed at all.
+- "Rough": Questions are only partially addressed, or content lacks PPS formatting principles.
+- "Good": Most questions are addressed well with good conciseness and bullet point format.
+- "Excellent": All questions are addressed with exceptional conciseness, perfect bullet formatting, and crystal-clear plain language.
+
+**Return ONLY the chosen completion state string (e.g., "Good"). Do not add any other text or explanation.**
+
+# COMPLETION STATE:
+`;
+         return { content: [{ type: "text", text: evaluationPrompt }] };
+       }
+
+       case "manage_attachments": {
+          if (!checkSectionIndex(sectionIndex) || attachmentAction === undefined) {
+           return { content: [{ type: "text", text: "Valid section index and attachmentAction are required." }], isError: true };
+         }
+         const section = template.sections[sectionIndex!];
+         if (!section.attachments) { section.attachments = []; }
+          switch (attachmentAction) {
+             case "add":
+                 if (!attachmentData) { return { content: [{ type: "text", text: `Attachment data is required.` }], isError: true }; }
+                  try { attachmentTypeSchema.parse(attachmentData.type); } catch (e) { return { content: [{ type: "text", text: `Invalid attachment type.` }], isError: true }; }
+                  try { z.string().url().parse(attachmentData.url); } catch (e) { return { content: [{ type: "text", text: `Invalid attachment URL.` }], isError: true }; }
+                  section.attachments.push(attachmentData);
+                  return { content: [{ type: "text", text: `Added attachment "${attachmentData.name}".\n\n${documentHelpers.generateStatusReport(template)}` }] };
+             case "remove":
+                  if (attachmentIndex === undefined) { return { content: [{ type: "text", text: `Attachment index is required.` }], isError: true }; }
+                  if (attachmentIndex < 0 || attachmentIndex >= section.attachments.length) { return { content: [{ type: "text", text: `Attachment index ${attachmentIndex} is out of range.` }], isError: true }; }
+                  const removed = section.attachments.splice(attachmentIndex, 1)[0];
+                  return { content: [{ type: "text", text: `Removed attachment "${removed.name}".\n\n${documentHelpers.generateStatusReport(template)}` }] };
+              case "list":
+                  if (section.attachments.length === 0) { return { content: [{ type: "text", text: `No attachments for section "${section.title}".` }] }; }
+                  let list = `# Attachments for "${section.title}"\n\n`;
+                  section.attachments.forEach((att, idx) => { list += `${idx}. **${att.name}** (${att.type}): ${att.url}${att.description ? `\n   *${att.description}*` : ''}\n\n`; });
+                  return { content: [{ type: "text", text: list }] };
+             default: return { content: [{ type: "text", text: `Unknown attachment action.` }], isError: true };
+          }
+       }
+
+       case "export_document": {
+          if (exportFormat === undefined) {
+           return { content: [{ type: "text", text: "Export format is required." }], isError: true };
+         }
+         let exportContent = ""; let mimeType = ""; let fileName = template.name.replace(/\s+/g, "_").toLowerCase();
+         switch (exportFormat) {
+             case "markdown": exportContent = documentHelpers.generateDocumentDraft(template); mimeType = "text/markdown"; fileName += ".md"; break;
+             case "docx": exportContent = documentHelpers.exportToDocx(template); mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; fileName += ".docx"; break;
+             case "pdf": exportContent = documentHelpers.exportToPDF(template); mimeType = "application/pdf"; fileName += ".pdf"; break;
+             default: return { content: [{ type: "text", text: `Unknown format: ${exportFormat}` }], isError: true };
+         }
+         return { content: [ { type: "text", text: `# Export Complete: ${template.name} (${exportFormat})\n\nFile: "${fileName}"\n(In a real app, this would trigger a download).\n\n` }, { type: "text", text: exportFormat === "markdown" ? exportContent : "Preview not available for this format in this interface." } ] };
+       }
+
+       default:
+         return { content: [{ type: "text", text: `Unknown pps action: ${action}` }], isError: true };
+     }
+   }
+ );
+
+// Start the server
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch(console.error);

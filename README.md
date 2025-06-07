@@ -1,126 +1,121 @@
-# Document Interview MCP Server
+# MCP Interviewer
 
-A Model Context Protocol (MCP) server that helps users create structured documents through a conversational interface with an LLM like Claude.
+MCP Interviewer is a Model Context Protocol (MCP) server that helps users create structured documents like Product Requirements Documents (PRDs) through a conversational interface with an LLM like Claude.
 
 ## Features
 
-- Interactive document creation through guided interviews.
-- Section-by-section completion with LLM-driven evaluation and guidance.
-- Rich media attachment support for images, diagrams, documents, and other file types within document sections.
-- Multiple export formats: functional Markdown and styled HTML. DOCX and PDF exports are currently placeholders that output HTML content.
-- Structured prompts (`start-interview`, `improve-section`, `add-attachment`) to initiate key workflows.
-- A comprehensive `mini-prd` tool that acts as a facade for most server capabilities, streamlining the Mini PRD creation process (including starting, getting questions, updating sections, managing attachments, generating drafts, and exporting).
-- Helper functions for dynamic follow-up questions, status reports, and suggesting next actions.
-- In-memory state management for document templates (currently includes a "Mini PRD" template).
+-   Interactive document creation through guided interviews.
+-   Support for multiple document templates, including **Mini PRD** and **Problem and Proposed Solution (PPS)**.
+-   Section-by-section completion with LLM-driven evaluation and guidance.
+-   Rich media attachment support for images, diagrams, and other files.
+-   Multiple export formats:
+    -   **Functional**: Markdown and styled HTML.
+    -   **Placeholder**: DOCX and PDF formats currently output HTML content; full support is in development.
+-   Structured prompts (`start-interview`, `improve-section`, `add-attachment`, `start-pps`) to initiate key workflows.
+-   Comprehensive facade tools (`mini-prd`, `pps`) for streamlined interaction.
+-   In-memory state management for document templates.
 
 ## Installation
 
-### 1. Install dependencies:
-
 ```bash
-# Create a new directory and navigate to it
-mkdir document-interview-mcp
+# Clone or download the repository
+git clone https://github.com/your-repo/document-interview-mcp.git
 cd document-interview-mcp
 
-# Initialize a new npm project
-npm init -y
+# Install dependencies
+npm install
 
-# Install the Model Context Protocol SDK and other dependencies
-npm install @modelcontextprotocol/sdk zod
+# Build the TypeScript code
+npm run build
 ```
 
-### 2. Copy the interview-mcp.ts file into your project directory.
-
-### 3. Build the TypeScript file:
-
-```bash
-# Install TypeScript if you don't have it
-npm install -g typescript
-
-# Create a tsconfig.json file
-echo '{
-  "compilerOptions": {
-    "target": "ES2020",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "esModuleInterop": true,
-    "outDir": "dist",
-    "strict": true
-  },
-  "include": ["*.ts"]
-}' > tsconfig.json
-
-# Compile the TypeScript code
-tsc
-```
-
-## Using with Claude
+## Using with Claude Desktop
 
 ### 1. Running the MCP Server
 
-Ensure you have built the project using `npm run build` or `tsc`.
+The server is designed to be launched directly by an MCP client like Claude Desktop. Ensure you have built the project first:
 
 ```bash
-# Run the compiled JavaScript file from the project root
-node dist/interview-mcp.js
+npm run build
 ```
-You should see "Document Interview Server running..." logged to your terminal (stderr).
 
-### 2. Connecting with Claude
+You can also run it standalone for testing:
 
-To use this MCP server with Claude:
+```bash
+npm start
+```
 
-1.  Open Claude (e.g., in Claude Desktop).
-2.  Start a new conversation.
-3.  Type `/mcp` in the message field.
-4.  Enter the command to run the server. **You MUST use the absolute path to `dist/interview-mcp.js` on your system.** For example:
+You should see "Document Interview Server running..." in your terminal.
+
+### 2. Connecting with Claude Desktop
+
+To use MCP Interviewer with Claude, you must configure Claude Desktop to launch the server.
+
+1.  Open Claude Desktop's configuration file, located at:
+    *   **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+    *   **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+    (Create the file if it doesn't exist).
+
+2.  Add the server configuration. **You MUST use the full, absolute path to `dist/interview-mcp.js` on your system.**
+
+    ```json
+    {
+      "mcpServers": {
+        "mcp-interviewer": {
+          "command": "node",
+          "args": [
+            "/path/to/your/project/document-interview-mcp/dist/interview-mcp.js"
+          ]
+        }
+      }
+    }
     ```
-    node /Users/yourusername/projects/document-interview-mcp/dist/interview-mcp.js
-    ```
-    Replace `/Users/yourusername/projects/document-interview-mcp/` with the actual path to the project on your machine.
-5.  Click "Run".
-6.  Once connected, you can start interacting with the server.
+    Replace `/path/to/your/project/document-interview-mcp/` with the correct path on your machine.
 
-Example prompts to use with Claude:
+3.  Restart Claude Desktop completely.
 
--   "Let's create a Mini PRD document" (uses the `start-interview` prompt for `templateId: 'mini-prd'`)
--   "Start an interview for a mini-prd template"
--   "Use the mini-prd tool to get questions for section 0."
--   "Help me improve the Summary section of my mini-prd." (could trigger the `improve-section` prompt)
--   "I want to add an attachment to the Proposal Details section: name 'Architecture Diagram', type 'diagram', url 'http://example.com/arch.png'." (could trigger `add-attachment` prompt or be used with `mini-prd` tool)
--   "Generate a markdown draft of the mini-prd."
--   "Export the document as HTML."
+4.  Once connected, you can start interacting with the server.
+
+### Example Prompts with Claude:
+
+-   `"Let's create a Mini PRD document"`
+-   `"Start an interview for a pps template"`
+-   `"Use the mini-prd tool to get questions for section 0."`
+-   `"Help me improve the Summary section of my mini-prd."`
+-   `"Add an attachment to the Proposal Details section: name 'Architecture Diagram', type 'diagram', url 'http://example.com/arch.png'."`
+-   `"Generate a markdown draft of the pps."`
+-   `"Export the mini-prd as HTML."`
 
 ## Available Prompts
 
-The server provides the following built-in prompts that can be invoked by the LLM:
+The server provides built-in prompts to guide the LLM for key workflows:
 
--   `start-interview`: Initiates a guided document creation session for a specified template (e.g., "mini-prd"). Resets template content and attachments.
--   `improve-section`: Guides the LLM to request improvement suggestions for a specific document section, providing context like section purpose, questions, and current content.
--   `add-attachment`: Facilitates adding an attachment (name, type, URL) to a specific document section.
+-   `start-interview`: Initiates a guided interview for a specified template (e.g., "mini-prd").
+-   `start-pps`: A convenience prompt to start an interview for the PPS template.
+-   `improve-section`: Asks the LLM to provide improvement suggestions for a section.
+-   `add-attachment`: Guides the LLM to add a new attachment to a section.
 
-*Note: An `export-document` prompt is defined in the source code but is not currently registered with the server, so it cannot be directly invoked as a prompt. Export functionality is available via the `export-document` tool or the `mini-prd` tool with the `export_document` action.*
+*Note: An `export-document` prompt is defined but not registered, so it cannot be invoked directly. Exporting is available via the `export-document` tool or facade tools like `mini-prd`.*
 
 ## Available Templates
 
-Currently, the system includes:
-
--   **Mini PRD Template**: A detailed Product Requirements Document template with sections like Summary, Timeline, Problem Definition, Proposal Details, Success Metrics, Concerns, Partner Teams, and Additional Resources.
+-   **Mini PRD Template**: A concise 2-page Product Requirements Document with sections for Summary, Timeline, Problem, Proposal, Success Metrics, and more.
+-   **Problem and Proposed Solution (PPS) Template**: A hyper-concise document for surfacing issues and outlining solutions, with sections for TL;DR, Problem, Proposed Solution, and Options Analysis.
 
 ## Extending
 
-You can extend this MCP server by:
+You can extend MCP Interviewer by:
 
-1. Adding new document templates
-2. Creating additional prompt types
-3. Supporting more export formats
-4. Enhancing the evaluation logic
+1.  Adding new `DocumentTemplate` objects to the `documentTemplates` record in `interview-mcp.ts`.
+2.  Creating new tools or prompts to support new workflows.
+3.  Implementing full support for DOCX and PDF exports by integrating a library like `docx` or `puppeteer`.
 
 ## Troubleshooting
 
-If you encounter issues:
-
-- Make sure you have installed all dependencies correctly
-- Check that you're running the compiled JavaScript file (`dist/interview-mcp.js`) and not the TypeScript source file (`interview-mcp.ts`).
-- Verify that Claude has been configured with the **correct absolute path** to your `dist/interview-mcp.js` file when using the `/mcp` command.
-- Ensure the MCP server is running in your terminal before attempting to connect Claude (look for the "Document Interview Server running..." message). 
+-   **Server Not Connecting in Claude**:
+    -   Verify the `command` and `args` in `claude_desktop_config.json` use the correct **absolute path** to the compiled `dist/interview-mcp.js`.
+    -   Ensure you have run `npm run build` successfully.
+    -   Restart Claude Desktop after any configuration changes.
+-   **"Cannot use import statement outside a module" error**:
+    -   Make sure your `package.json` includes `"type": "module"`.
+    -   Confirm you are running the server from the `dist` directory. 

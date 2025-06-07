@@ -1,4 +1,4 @@
-# Building MCP with LLMs
+# Building MCP Interviewer with LLMs
 
 > Speed up your MCP development using LLMs such as Claude!
 

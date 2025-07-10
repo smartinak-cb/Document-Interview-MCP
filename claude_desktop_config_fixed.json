@@ -1,0 +1,21 @@
+{
+    "mcpServers": {
+        "deribit-market-data": {
+            "command": "/Users/shaunmartinak/ProjectDiamond/deribit-mcp/venv/bin/python",
+            "args": [
+                "/Users/shaunmartinak/ProjectDiamond/deribit-mcp/components/market_data_server.py"
+            ],
+            "env": {
+                "PYTHONPATH": "/Users/shaunmartinak/ProjectDiamond/deribit-mcp",
+                "MCP_TRANSPORT_MODE": "stdio",
+                "MCP_LOG_LEVEL": "INFO"
+            }
+        },
+        "mcp-interviewer": {
+            "command": "node",
+            "args": [
+                "/Users/shaunmartinak/ProjectDiamond/document-interview-mcp/dist/interview-mcp.js"
+            ]
+        }
+    }
+} 

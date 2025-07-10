@@ -842,6 +842,7 @@ documentTemplates["pps"] = ppsTemplate;
 // Tool for listing available document types
 server.tool(
   "list-document-types",
+  "Get all available document templates that can be used to create new documents",
   {},
   async () => {
     const availableTemplates = Object.entries(documentTemplates).map(([id, template]) => ({
@@ -873,6 +874,7 @@ server.tool(
 // Tool for LLM-based evaluation of section content
 server.tool(
   "evaluate-section-quality",
+  "Evaluate document section content quality and determine completion state based on how well it addresses the guiding questions",
   {
     sectionTitle: z.string().describe("Title of the section being evaluated"),
     sectionDescription: z.string().describe("Description of the section's purpose"),
@@ -926,6 +928,7 @@ Based on your evaluation, determine the overall completion state using *only* on
 // Tool for starting a document interview
 server.tool(
   "start-document-interview",
+  "Initialize a new document creation session with a specific template, resetting all sections to start fresh",
   {
     templateId: z.string().optional().describe("ID of the document template to use (e.g., 'mini-prd', 'pps'). If not provided, shows available document types.")
   },
@@ -986,6 +989,7 @@ server.tool(
 // Tool for updating a section with LLM evaluation
 server.tool(
   "update-document-section",
+  "Update the content of a specific document section and set its completion state based on quality evaluation",
   {
     templateId: z.string().describe("ID of the document template"),
     sectionIndex: z.number().describe("Index of the section to update (0-based)"),
@@ -1043,6 +1047,7 @@ server.tool(
 // Tool for getting section questions
 server.tool(
   "get-section-questions",
+  "Retrieve the guiding questions for a specific document section to help users provide comprehensive content",
   {
     templateId: z.string().describe("ID of the document template"),
     sectionIndex: z.number().describe("Index of the section to get questions for")
@@ -1110,6 +1115,7 @@ server.tool(
 // Tool for generating a document draft
 server.tool(
   "generate-document-draft",
+  "Generate a formatted markdown document draft with table of contents and professional styling from the current document state",
   {
     templateId: z.string().describe("ID of the document template")
   },
@@ -1140,6 +1146,7 @@ server.tool(
 // Tool for getting document status
 server.tool(
   "get-document-status",
+  "Get completion status report showing progress of each document section with percentage complete",
   {
     templateId: z.string().describe("ID of the document template")
   },
@@ -1170,6 +1177,7 @@ server.tool(
 // Tool for getting the next incomplete section
 server.tool(
   "get-next-incomplete-section",
+  "Find the next document section that needs completion and provide guidance on how to proceed",
   {
     templateId: z.string().describe("ID of the document template")
   },
@@ -1207,6 +1215,7 @@ server.tool(
 // Tool for providing LLM-based section improvement suggestions
 server.tool(
   "get-section-improvement-suggestions",
+  "Analyze document section content and provide specific actionable suggestions for improvement to reach higher completion quality",
   {
     templateId: z.string().describe("ID of the document template"),
     sectionIndex: z.number().describe("Index of the section to analyze")
@@ -1300,6 +1309,7 @@ Based on the context above, provide concrete suggestions to improve the content.
 // This tool allows adding, removing and listing attachments for document sections
 server.tool(
   "manage-section-attachments",
+  "Add, remove, or list attachments (images, diagrams, documents) for document sections to create richer content",
   {
     templateId: z.string().describe("ID of the document template"),
     sectionIndex: z.number().describe("Index of the section to manage attachments for"),
@@ -1466,6 +1476,7 @@ server.tool(
 // This enables professional-looking exports for sharing and distribution
 server.tool(
   "export-document",
+  "Export the completed document in professional formats (markdown, DOCX, PDF) for sharing and distribution",
   {
     templateId: z.string().describe("ID of the document template"),
     format: exportFormatSchema.describe("Format to export the document to")
@@ -1570,6 +1581,7 @@ server.tool(
 // for more fine-grained control.
 server.tool(
   "mini-prd",
+  "Comprehensive workflow tool for creating Mini PRD documents with actions for starting, editing, evaluating, and exporting",
   {
     action: z.enum([
       "start",
@@ -1994,6 +2006,7 @@ for (const promptDef of Object.values(INTERVIEW_PROMPTS)) {
 // Create specialized PPS tool
 server.tool(
   "pps",
+  "Specialized workflow tool for creating Problem and Proposed Solution (PPS) documents with concise, bullet-point formatting",
   {
     action: z.enum([
       "start",
